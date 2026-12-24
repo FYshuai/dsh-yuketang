@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Yuketang Homework Assistant",
+    "description": "Changjiang Yuketang web API plugin: QR login, discover courses and unfinished assignments, fetch questions (with encrypted-font decoding), answer and submit (dry-run by default); includes a visual control panel and operation log in Settings."
+  }
+}

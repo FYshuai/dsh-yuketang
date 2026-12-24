@@ -1,0 +1,9 @@
+# dsh-yuketang: 把插件行插进 profile 的花名册
+- insert:
+    - id: dsh-yuketang
+      name: dsh-yuketang
+      config:
+        origin: https://changjiang.yuketang.cn
+        examOrigin: https://changjiang-exam.yuketang.cn
+        dryRun: true
+        delayMs: 1500

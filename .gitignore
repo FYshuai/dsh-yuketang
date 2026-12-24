@@ -1,0 +1,18 @@
+# 只允许跟踪插件本体（白名单），目录里的探针脚本、下载的页面、打包产物都不进仓库。
+*
+!.gitignore
+!LICENSE
+!README.md
+!package.json
+!index.js
+!client.js
+!icon.svg
+!cordis.patch.yml
+!lib/
+!lib/**
+!locale/
+!locale/**
+# 常见垃圾目录（保险起见显式忽略）
+node_modules/
+dist/
+*.tgz
