@@ -1,15 +1,21 @@
 {
   "name": "dsh-yuketang",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "license": "MIT",
   "keywords": [
     "dsh",
+    "dsh-plugin",
+    "deepseek",
     "deepseek-harness",
     "yuketang",
-    "雨课堂"
+    "雨课堂",
+    "homework",
+    "education",
+    "chaoxing",
+    "xuexitong"
   ],
   "type": "module",
-  "description": "长江雨课堂 Web 接口插件：扫码登录、当前学期课程识别、作业发现/拉题/答题/提交（默认演练）、网课视频一键刷完",
+  "description": "DeepSeek Harness 插件：长江雨课堂扫码登录、课程与未完成作业识别、AI 答题（默认演练）、网课进度助手。 / DSH plugin for Changjiang Yuketang: QR login, course & homework discovery, AI answering (dry-run by default) and video progress.",
   "main": "./index.js",
   "exports": {
     ".": "./index.js",

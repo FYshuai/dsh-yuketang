@@ -6,6 +6,16 @@
 
 ## 安装（DSH）
 
+**方式一：插件市场一键安装（推荐）** —— 打开 DSH → 设置 → 插件 → 插件市场 / 发现（Discover），搜索 `dsh-yuketang` 后点安装。
+
+**方式二：让 DSH 助手从 npm 安装**
+
+```
+plugin_manager action=install_bundle target=dsh-yuketang
+```
+
+**方式三：本地目录或 tgz（开发用）**
+
 ```powershell
 # 在 DSH 里执行（<路径> = 本仓库克隆目录，或 npm pack 生成的 .tgz）
 plugin_manager action=install_bundle target=<路径>
