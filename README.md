@@ -88,19 +88,22 @@ schedule_create title="雨课堂巡检" target=this_session
 - 「网课」页签：选课程 → 「查视频进度」→ 勾「一键刷完本课」或「一键刷完全部课程」，面板显示总进度条、当前视频与每个视频的状态（已看完 / 待看 + 「刷这个」）；
 - 「日志」页签实时显示每一步（登录、检查、拉题、提交、报错、刷课），每 2 秒自动刷新。
 
-面板走宿主路由：`GET /dsh-yuketang/state`、`POST /dsh-yuketang/action`、`GET /dsh-yuketang/qr`、`GET /dsh-yuketang/update`。
+面板走宿主路由：`GET /dsh-yuketang/state`、`POST /dsh-yuketang/action`、`GET /dsh-yuketang/qr`、`GET /dsh-yuketang/update`、`POST /dsh-yuketang/native-update`。
 改完 `client.js` 后在浏览器刷新一次页面即可看到新面板（宿主半边改动需在插件管理里关/开一次插件）。
 
 ## 自助更新
 
-面板标题栏会显示版本与更新状态，走的是 dshmarket 的公开更新 API（`/dsh-market/api/v1/updates`，同源、自带 DSH 登录态），插件自己不去下载或替换文件：
+面板标题栏会显示版本与更新状态，两条通道自动选择：
+
+1. 装了 dshmarket 且它的更新 API 可用：走 dshmarket 的公开更新 API（`/dsh-market/api/v1/updates`），面板轮询 `/operations` 显示进度与错误码；
+2. 没装 dshmarket / 它的 API 没注册：面板直接调本插件自己的 `POST /dsh-yuketang/native-update`，宿主用 DSH 自带的 `pluginManager.updateBundle` 完成更新——和「插件管理」里升级是同一套 pnpm + HMR 流程，不需要额外的市场插件。
 
 - 「v0.2.2 · 已是最新」——没有新版；
 - 「v0.2.2 → v0.2.3 [更新]」——点一下就交给 dshmarket 安装，面板轮询 `/operations` 显示进度；
 - 「已更新到 v0.2.3 · 请重启 DSH 生效」——桌面端不自动重启，需要你手动重开 DSH；
 - 失败会显示稳定错误码（如 `RELEASE_TOO_FRESH`、`VERSION_UNCHANGED`、`OPERATION_BUSY`），前两种出现 [强制更新] 按钮；
 - 本地 `link:` 开发安装显示「本地链接开发版（git pull 更新）」，不给更新按钮（dshmarket 本身就不更新链接安装）；
-- 没装 dshmarket 时退回只查 npm registry 的 `dsh-yuketang/latest`，有新版只给文字提示。
+- 没装 dshmarket 时：先问 `pluginManager.listVersions` 取可用版本，有新版给 [更新] 按钮；更新后轮询 `/dsh-yuketang/update?npm=1` 直到版本号变化（插件被换掉期间路由会短暂 404/401，轮询能跨过去）。
 
 要在别的机器上装：`plugin_manager action=install_bundle target=dsh-yuketang`（已发布到 npm 的前提下）。
 

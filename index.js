@@ -9,6 +9,7 @@ import { generateAnswers, aiAvailable } from './lib/ai.js'
 import { registerRoutes } from './lib/panel.js'
 import * as watch from './lib/watch.js'
 import { setAiContext } from './lib/ai.js'
+import { setNativeUpdater, clearNativeUpdater } from './lib/update.js'
 
 export const name = 'dsh-yuketang'
 export const inject = ['tools']
@@ -485,5 +486,37 @@ export function apply(ctx, config = {}) {
     }
   } catch (e) {
     log(`routes failed: ${e.message}`)
+  }
+
+  // DSH 自带的插件管理器（可选服务）：给面板的「更新」按钮提供不依赖 dshmarket 的通道
+  try {
+    const attachPm = (scope) => {
+      const pm = readService(scope, 'pluginManager')
+      if (!pm) return
+      setNativeUpdater(pm)
+      log('pluginManager ready（原生一键更新可用）')
+      if (typeof scope.effect === 'function') {
+        try {
+          scope.effect(() => () => {
+            clearNativeUpdater(pm)
+            log('pluginManager 已卸载')
+          })
+        } catch {}
+      }
+    }
+    if (typeof ctx.inject === 'function') {
+      ctx.inject(['pluginManager'], (scope) => {
+        try {
+          attachPm(scope)
+        } catch (e) {
+          log(`inject pluginManager failed: ${e.message}`)
+        }
+      })
+    } else {
+      const pm = readService(ctx, 'pluginManager')
+      if (pm) setNativeUpdater(pm)
+    }
+  } catch (e) {
+    log(`pluginManager inject failed: ${e.message}`)
   }
 }

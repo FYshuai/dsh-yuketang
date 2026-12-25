@@ -635,13 +635,14 @@ window.__ModuleLoader__.load({
       const load = async (force) => {
         const capRes = await mget(`${MK}/capabilities`)
         if (!aliveRef.current) return
-        const selfRes = await fetch(B + '/update').then((r) => r.json()).catch(() => null)
+        const selfRes = await fetch(B + '/update?npm=1').then((r) => r.json()).catch(() => null)
         if (!aliveRef.current) return
         const self = (selfRes && selfRes.self) || { name: PKG, version: '0.0.0' }
         const npm = selfRes && selfRes.npm
+        const native = !!(selfRes && selfRes.native)
         const caps = capRes.status === 200 && capRes.body && capRes.body.schema === 'dsh-market/update-api/v1' ? capRes.body : null
         if (!caps || !caps.features || caps.features.update !== true) {
-          setSt({ phase: 'fallback', self, npm, caps: null })
+          setSt({ phase: 'fallback', self, npm, native, caps: null })
           return
         }
         const u = await mget(`${MK}/updates?name=${PKG}${force ? '&force=1' : ''}`)
@@ -672,6 +673,45 @@ window.__ModuleLoader__.load({
         }))
       }
 
+      /* 不依赖 dshmarket 的更新：调宿主 /native-update，宿主走 DSH 自己的 pluginManager.updateBundle。
+       * 插件被换掉期间请求可能断线、路由短暂 404，所以不看单个响应，而是轮询已装版本直到等于目标版本。 */
+      const nativePoll = async (target, tries) => {
+        if (!aliveRef.current) return
+        let json = null
+        try {
+          json = await fetch(B + '/update?npm=1', { cache: 'no-store' }).then((r) => r.json())
+        } catch {}
+        if (!aliveRef.current) return
+        const cur = (json && json.self && json.self.version) || ''
+        if (cur && cmpVer(cur, target) >= 0) {
+          setSt((s) => ({ ...s, phase: 'native-done', target, self: json.self, npm: json.npm || s.npm, native: !!json.native }))
+          return
+        }
+        if (tries <= 0) {
+          setSt((s) => ({ ...s, phase: 'failed', failure: { code: 'UPDATE_TIMEOUT', message: '两分钟内没等到新版本生效，请刷新页面后再点「重新检查」' } }))
+          return
+        }
+        timerRef.current = setTimeout(() => nativePoll(target, tries - 1), 2000)
+      }
+
+      const startNative = async () => {
+        const target = st.npm && st.npm.latest
+        if (!target) return
+        setSt((s) => ({ ...s, phase: 'native-starting', target, failure: null }))
+        const r = await mpost(B + '/native-update', { version: target })
+        if (!aliveRef.current) return
+        if (r.status !== 0 && r.body && r.body.ok === false) {
+          setSt((s) => ({
+            ...s,
+            phase: 'failed',
+            failure: { code: r.status === 409 ? 'BUSY' : 'UPDATE_FAILED', message: String((r.body && r.body.error) || '更新失败').slice(0, 200) },
+          }))
+          return
+        }
+        setSt((s) => ({ ...s, phase: 'native-running', target }))
+        timerRef.current = setTimeout(() => nativePoll(target, 60), 1500)
+      }
+
       React.useEffect(() => {
         aliveRef.current = true
         load(true)
@@ -686,6 +726,12 @@ window.__ModuleLoader__.load({
       if (st.phase === 'init' || st.phase === 'fallback') {
         const npmNew = st.phase === 'fallback' && st.npm && st.npm.ok && cmpVer(st.npm.latest, ver(st)) > 0
         if (!npmNew) return null
+        if (st.native) {
+          return h('span', { className: 'ykt-update' },
+            h('span', { className: 'ykt-dim' }, `v${ver(st)} → v${st.npm.latest}`),
+            h('button', { className: 'ykt-btn primary ykt-update-btn', onClick: startNative }, '更新'),
+          )
+        }
         return h('span', { className: 'ykt-update' },
           h('span', { className: 'ykt-dim' }, `v${ver(st)} · npm 上有 v${st.npm.latest}（请到「插件市场」更新）`),
         )
@@ -737,6 +783,18 @@ window.__ModuleLoader__.load({
         const needRestart = !!(op.outcome && op.outcome.restartRequired)
         return h('span', { className: 'ykt-update' },
           h('span', { className: 'ykt-dim' }, `已更新到 v${now}${needRestart ? ' · 请重启 DSH 生效' : ''}`),
+        )
+      }
+
+      if (st.phase === 'native-starting' || st.phase === 'native-running') {
+        return h('span', { className: 'ykt-update' },
+          h('span', { className: 'ykt-dim' }, `正在更新到 v${st.target}…`),
+        )
+      }
+
+      if (st.phase === 'native-done') {
+        return h('span', { className: 'ykt-update' },
+          h('span', { className: 'ykt-dim' }, `已更新到 v${st.target} · 刷新页面生效`),
         )
       }
 
