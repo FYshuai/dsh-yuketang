@@ -1,7 +1,6 @@
 {
   "name": "dsh-yuketang",
   "version": "0.2.2",
-  "private": true,
   "license": "MIT",
   "keywords": [
     "dsh",

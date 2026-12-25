@@ -25,11 +25,39 @@ window.__ModuleLoader__.load({
         .then((r) => r.json())
         .catch((e) => ({ ok: false, error: String(e) }))
 
+    /* dshmarket 的公开更新 API（同源，自带 DSH 登录 cookie） */
+    const MK = '/dsh-market/api/v1'
+    const PKG = 'dsh-yuketang'
+    const mget = (url) =>
+      fetch(url, { cache: 'no-store', headers: { accept: 'application/json' } })
+        .then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }))
+        .catch((e) => ({ status: 0, body: null, error: String((e && e.message) || e) }))
+    const mpost = (url, body) =>
+      fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify(body || {}),
+      })
+        .then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }))
+        .catch((e) => ({ status: 0, body: null, error: String((e && e.message) || e) }))
+
     function fmtTime(t) {
       if (!t) return '—'
       const n = Number(t)
       if (!n) return '—'
       return new Date(n < 1e12 ? n * 1000 : n).toLocaleString('zh-CN')
+    }
+
+    /** 只比较 major.minor.patch，够用来判断「npm 上有更新」 */
+    function cmpVer(a, b) {
+      const pa = String(a || '').replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0)
+      const pb = String(b || '').replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0)
+      for (let i = 0; i < 3; i++) {
+        const x = pa[i] || 0
+        const y = pb[i] || 0
+        if (x !== y) return x > y ? 1 : -1
+      }
+      return 0
     }
 
     function fmtShort(t) {
@@ -221,6 +249,8 @@ window.__ModuleLoader__.load({
 .ykt-btn-lite{display:inline-flex;align-items:center;border:1px solid var(--ykt-border-strong);border-radius:7px;padding:4px 11px;font-size:12.5px;line-height:1.6;cursor:pointer;color:var(--ykt-fg);transition:background .12s}
 .ykt-btn-lite:hover{background:var(--ykt-hover)}
 .ykt-dim{color:var(--ykt-fg2);font-size:12px}
+.ykt-update{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}
+.ykt-update-btn{font-size:11.5px;padding:2px 8px;border-radius:999px}
 .ykt-err{color:var(--ykt-err);font-size:12px}
 .ykt-item{border:1px solid var(--ykt-border);border-radius:8px;padding:8px 10px;margin-bottom:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .ykt-item.sel{border-color:var(--ykt-accent)}
@@ -577,6 +607,152 @@ window.__ModuleLoader__.load({
         ),
         open ? h('div', { className: 'ykt-fold-body' }, props.children) : null,
       )
+    }
+
+    /** 版本 + 自助更新：优先用 dshmarket 公开更新 API；市场不在时只比 npm 版本给提示 */
+    function UpdateBar() {
+      const [st, setSt] = React.useState({ phase: 'init' })
+      const timerRef = React.useRef(null)
+      const aliveRef = React.useRef(true)
+
+      const pollOp = async (opId) => {
+        if (!aliveRef.current || !opId) return
+        const r = await mget(`${MK}/operations?operationId=${encodeURIComponent(opId)}`)
+        if (!aliveRef.current) return
+        const op = r.body && r.body.operation
+        if (r.status !== 200 || !op) {
+          setSt((s) => ({ ...s, phase: 'failed', failure: { code: 'OPERATION_LOST', message: (r.body && r.body.error) || r.error || `HTTP ${r.status}`, retryable: true } }))
+          return
+        }
+        if (op.state === 'succeeded' || op.state === 'failed' || op.state === 'cancelled' || op.state === 'rolled-back') {
+          setSt((s) => ({ ...s, phase: op.state === 'succeeded' ? 'done' : 'failed', op, failure: op.failure || null }))
+          return
+        }
+        setSt((s) => ({ ...s, phase: 'running', op }))
+        timerRef.current = setTimeout(() => pollOp(opId), 1500)
+      }
+
+      const load = async (force) => {
+        const capRes = await mget(`${MK}/capabilities`)
+        if (!aliveRef.current) return
+        const selfRes = await fetch(B + '/update').then((r) => r.json()).catch(() => null)
+        if (!aliveRef.current) return
+        const self = (selfRes && selfRes.self) || { name: PKG, version: '0.0.0' }
+        const npm = selfRes && selfRes.npm
+        const caps = capRes.status === 200 && capRes.body && capRes.body.schema === 'dsh-market/update-api/v1' ? capRes.body : null
+        if (!caps || !caps.features || caps.features.update !== true) {
+          setSt({ phase: 'fallback', self, npm, caps: null })
+          return
+        }
+        const u = await mget(`${MK}/updates?name=${PKG}${force ? '&force=1' : ''}`)
+        if (!aliveRef.current) return
+        const pkg = u.status === 200 && u.body && u.body.package ? u.body.package : null
+        if (!pkg) {
+          setSt({ phase: 'error', self, caps, npm, error: (u.body && u.body.error) || u.error || `HTTP ${u.status}` })
+          return
+        }
+        setSt({ phase: 'idle', self, caps, npm, pkg })
+      }
+
+      const start = async (force) => {
+        setSt((s) => ({ ...s, phase: 'starting', failure: null }))
+        const r = await mpost(`${MK}/updates`, { packageName: PKG, ...(force ? { force: true } : {}) })
+        if (!aliveRef.current) return
+        if (r.status === 202 && r.body && r.body.operation) {
+          const op = r.body.operation
+          setSt((s) => ({ ...s, phase: 'running', op }))
+          timerRef.current = setTimeout(() => pollOp(op.operationId), 1200)
+          return
+        }
+        const f = (r.body && r.body.failure) || null
+        setSt((s) => ({
+          ...s,
+          phase: 'failed',
+          failure: f || { code: r.status === 0 ? 'NETWORK' : `HTTP_${r.status}`, message: (r.body && r.body.error) || r.error || '请求失败', retryable: true },
+        }))
+      }
+
+      React.useEffect(() => {
+        aliveRef.current = true
+        load(true)
+        return () => {
+          aliveRef.current = false
+          if (timerRef.current) clearTimeout(timerRef.current)
+        }
+      }, [])
+
+      const ver = (s) => (s && s.pkg && s.pkg.installedVersion) || (s && s.self && s.self.version) || ''
+
+      if (st.phase === 'init' || st.phase === 'fallback') {
+        const npmNew = st.phase === 'fallback' && st.npm && st.npm.ok && cmpVer(st.npm.latest, ver(st)) > 0
+        if (!npmNew) return null
+        return h('span', { className: 'ykt-update' },
+          h('span', { className: 'ykt-dim' }, `v${ver(st)} · npm 上有 v${st.npm.latest}（请到「插件市场」更新）`),
+        )
+      }
+
+      if (st.phase === 'error') {
+        return h('span', { className: 'ykt-update' },
+          h('span', { className: 'ykt-dim' }, `v${ver(st)} · 检查更新失败`),
+          h('button', { className: 'ykt-btn ykt-update-btn', onClick: () => load(true) }, '重试'),
+        )
+      }
+
+      if (st.phase === 'idle' && st.pkg) {
+        const p = st.pkg
+        if (p.source === 'linked') {
+          return h('span', { className: 'ykt-update' },
+            h('span', { className: 'ykt-dim' }, `v${p.installedVersion || ver(st)} · 本地链接开发版`),
+            h('span', { className: 'ykt-dim' }, '（git pull 更新）'),
+          )
+        }
+        if (!p.updateAvailable) {
+          return h('span', { className: 'ykt-update' },
+            h('span', { className: 'ykt-dim' }, `v${p.installedVersion || ver(st)} · 已是最新`),
+            h('button', { className: 'ykt-btn ykt-update-btn', onClick: () => load(true) }, '检查'),
+          )
+        }
+        return h('span', { className: 'ykt-update' },
+          h('span', { className: 'ykt-dim' }, `v${p.installedVersion} → v${p.latestVersion}`),
+          h('button', { className: 'ykt-btn primary ykt-update-btn', onClick: () => start(false), disabled: st.phase !== 'idle' }, '更新'),
+        )
+      }
+
+      if (st.phase === 'starting') {
+        return h('span', { className: 'ykt-update' }, h('span', { className: 'ykt-dim' }, '正在提交更新请求…'))
+      }
+
+      if (st.phase === 'running') {
+        const op = st.op || {}
+        const pg = op.progress || {}
+        const pct = pg.percent != null ? `${pg.percent}%` : ''
+        return h('span', { className: 'ykt-update' },
+          h('span', { className: 'ykt-dim' }, `更新中 ${pct}${pg.detail ? ' · ' + pg.detail : ''}`.slice(0, 120)),
+        )
+      }
+
+      if (st.phase === 'done') {
+        const op = st.op || {}
+        const now = op.installedVersion || ''
+        const needRestart = !!(op.outcome && op.outcome.restartRequired)
+        return h('span', { className: 'ykt-update' },
+          h('span', { className: 'ykt-dim' }, `已更新到 v${now}${needRestart ? ' · 请重启 DSH 生效' : ''}`),
+        )
+      }
+
+      if (st.phase === 'failed') {
+        const f = st.failure || {}
+        const code = f.code || ''
+        const forceable = code === 'RELEASE_TOO_FRESH' || code === 'VERSION_UNCHANGED'
+        const msg = String(f.message || '').slice(0, 120)
+        return h('span', { className: 'ykt-update' },
+          h('span', { className: 'ykt-err' }, `更新失败${code ? '（' + code + '）' : ''}${msg ? '：' + msg : ''}`),
+          forceable ? h('button', { className: 'ykt-btn ykt-update-btn', onClick: () => start(true) }, '强制更新') : null,
+          h('button', { className: 'ykt-btn ykt-update-btn', onClick: () => load(true) }, '重新检查'),
+        )
+      }
+
+      return null
     }
 
     function Panel() {
@@ -1076,6 +1252,7 @@ window.__ModuleLoader__.load({
             st ? h(Pill, { tone: st.dryRun ? 'warn' : 'err' }, st.dryRun ? '默认演练' : '默认真提交') : null,
             termInfo ? h(Pill, { tone: termInfo.fallback ? 'warn' : 'dim' }, `本学期 ${termInfo.label} · ${termInfo.counted} 门`) : null,
             allTodo.length ? h(Pill, { tone: dueInfo(allTodo[0].deadline).tone }, `待做 ${allTodo.length} · 最近 ${dueInfo(allTodo[0].deadline).text}`) : null,
+            h(UpdateBar),
           ),
         ),
         h('div', { className: 'ykt-row', style: { marginBottom: 12, justifyContent: 'space-between' } },
