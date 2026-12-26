@@ -1,7 +1,15 @@
 {
   "name": "dsh-yuketang",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "license": "MIT",
+  "homepage": "https://github.com/FYshuai/dsh-yuketang#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FYshuai/dsh-yuketang.git"
+  },
+  "bugs": {
+    "url": "https://github.com/FYshuai/dsh-yuketang/issues"
+  },
   "keywords": [
     "dsh",
     "dsh-plugin",
